@@ -74,15 +74,9 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
     
     # Group by condition
     grp_cols = [:dims, :xdiff, :common, :interEffect, :variance, :N]
-    existing_grp = [c for c in [:dims, :xdiff, :common, :interEffect, :variance, :N] if c in names(raw_df)]
-    
-    if isempty(existing_grp)
-        @warn "Could not find grouping columns in raw data"
-        return
-    end
     
     # Group and compute metrics for each method
-    grouped = groupby(raw_df, existing_grp)
+    grouped = groupby(raw_df, grp_cols)
     results = DataFrame()
     
     for g in grouped
