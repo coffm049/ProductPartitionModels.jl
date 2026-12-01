@@ -36,16 +36,13 @@ function compute_method_metrics(raw_df, method, common_col)
     else
         error("Unknown method: $method")
     end
-
     # Type II error (β1): P(0 in CI | common ≠ 0)
     mask = .!iszero.(raw_df[:, :common])
     t2_1 = sum(.!iszero.(raw_df[:, :common])) > 0 ? mean(raw_df[raw_df.common .!= 0, z1]) : missing
     # β2* has true effect = -common
     t2_2 = sum(.!iszero.(raw_df[:, :common])) > 0 ? mean(raw_df[raw_df.common .!= 0, z2]) : missing
-
     cov_1 = mean(raw_df[:, c1])
     cov_2 = mean(raw_df[:, c2])
-
     return t2_1, t2_2, cov_1, cov_2
 end
 
@@ -68,21 +65,16 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
         error("Run collect_sim_results.jl first to generate $raw_file")
     end
     raw_df = CSV.read(raw_file, DataFrame)
-    
     # Filter to N=1000, 50 reps (current runs)
     raw_df = filter(r -> r.N == 1000, raw_df)
-    
     # Group by condition
     grp_cols = [:dims, :xdiff, :common, :interEffect, :variance, :N]
-    
     # Group and compute metrics for each method
     grouped = groupby(raw_df, grp_cols)
     results = DataFrame()
-    
     for g in grouped
         # Condition identifiers
         cond = DataFrame(g[1, grp_cols])
-        
         # PPMx-common (mixDPM=true)
         t2_m1, t2_m2, cov_m1, cov_m2 = compute_method_metrics(g, "mix", :common)
         # Standard PPMx (mixDPM=false) - same raw columns as mix
@@ -93,7 +85,6 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
         t2_k1, t2_k2, cov_k1, cov_k2 = compute_method_metrics(g, "kmeans", :common)
         # SLR
         t2_l1, t2_l2, cov_l1, cov_l2 = compute_method_metrics(g, "slr", :common)
-        
         push!(results, merge(cond, 
             Dict(:t2_mix_1=>t2_m1, :t2_mix_2=>t2_m2, :cov_mix_1=>cov_m1, :cov_mix_2=>cov_m2,
                  :t2_std_1=>t2_s1, :t2_std_2=>t2_s2, :cov_std_1=>cov_s1, :cov_std_2=>cov_s2,
@@ -102,9 +93,7 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
                  :t2_slr_1=>t2_l1, :t2_slr_2=>t2_l2, :cov_slr_1=>cov_l1, :cov_slr_2=>cov_l2))
         )
     end
-    
     sort!(results, [:dims, :xdiff, :common, :interEffect, :variance, :N])
-    
     # Build LaTeX table
     io = IOBuffer()
     println(io, raw"\begin{table}[ht!]")
@@ -117,15 +106,12 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
     println(io, raw"\cmidrule(lr){6-8} \cmidrule(lr){9-11} \cmidrule(lr){12-14} \cmidrule(lr){15-17}")
     println(io, raw"$\Delta \beta$ & $a_{\beta}$ & $b_{\beta}$ & $\sigma_{\epsilon}^2$ & $\Delta X$ & PPMx & LR & KM & PPMx & LR & KM & PPMx & LR & KM & PPMx & LR & KM \\")
     println(io, raw"\midrule\addlinespace[2.5pt]")
-    
     function fmt2(v1, v2)
         ismissing(v1) || ismissing(v2) ? "NA" : @sprintf("%.3f\\newline %.3f", v1, v2)
     end
-    
     function fmt_ci(v, l, u)
         ismissing(v) || ismissing(l) || ismissing(u) ? "NA" : @sprintf("%.3f (%.3f--%.3f)", v, l, u)
     end
-    
     for row in eachrow(results)
         dX = row.xdiff
         dims = row.dims
@@ -133,7 +119,6 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
         common = row.common
         var = row.variance
         N = row.N
-        
         println(io, "$(dims) & $(var) & $(inter) & $(var) & $(dX) & ", 
             fmt2(row.t2_mix_1, row.t2_mix_2), " & ",
             fmt2(row.t2_slr_1, row.t2_slr_2), " & ",
@@ -142,13 +127,11 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
             fmt2(row.cov_slr_1, row.cov_slr_2), " & ",
             fmt2(row.cov_km_1, row.cov_km_2), " \\\\")
     end
-    
     println(io, raw"\bottomrule")
     println(io, raw"\end{tabular*}")
     println(io, raw"\caption{Simulation performance summary of estimating the common effect $\bm \beta^*$ across PPMx-common, standard PPMx, DP-GMM, K-means, and linear regression methods. Shown are Type II error (T2), coverage (Cov), median bias (censored to [-3,3]), and RMSE (truncated at 90th pctl) for $\beta_1^*$ and $\beta_2^*$ (two values per cell). New baselines: standard PPMx and DP-GMM cluster-then-regression added per Reviewer 1. Bias/RMSE displayed with robust median/90th-pctl truncation; coverage for sign-alternating $\beta_2^*$ correctly evaluates $-\beta^*\in\text{CI}$.}")
     println(io, raw"\label{tab:betaTuningTable}")
     println(io, raw"\end{table}")
-    
     write(output_file, String(take!(io)))
     @info "Wrote $output_file"
 end
@@ -179,11 +162,11 @@ function make_real_data_table(
     if !isfile(comparison_file)
         error("Comparison file not found: $comparison_file. Run 06-baselines-ABCD.jl first.")
     end
-
+    
     df = CSV.read(comparison_file, DataFrame)
     sort!(df, :model)
     nstr = isnothing(n_test) ? "FRF-matched test subjects" : "$(n_test) FRF-matched test subjects"
-
+    
     io = IOBuffer()
     println(io, raw"\begin{table}[!htp]")
     println(io, raw"\centering")
@@ -194,7 +177,7 @@ function make_real_data_table(
     println(io, raw"\toprule")
     println(io, raw"Model & RMSE & LPS & ARI (Modal) & ARI (SALSO Binder) & Binder Loss & $n_{\mathrm{clusters}}$ \\")
     println(io, raw"\midrule")
-
+    
     for row in eachrow(df)
         model = row.model
         rmse_str = fmt_ci(row.testRMSE, row.testRMSE_l, row.testRMSE_u)
@@ -205,19 +188,19 @@ function make_real_data_table(
         nclust = Int(row.nclusters)
         println(io, "$model & $rmse_str & $lps_str & $ari_modal_str & $ari_salso_str & $binder_str & $nclust \\\\")
     end
-
+    
     println(io, raw"\bottomrule")
     println(io, raw"\end{tabular}}")
     println(io, raw"\caption*{RMSE and Binder loss: lower is better; LPS and ARI: higher is better. Bayesian intervals propagate partition uncertainty; $k$-means has no posterior.}")
     println(io, raw"\end{table}")
-
+    
     write(output_file, String(take!(io)))
     @info "Wrote $output_file"
     output_file
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    comparison_file = get(ARGS, 1, "ppmx-analysis/analyses/output_v3-dl-centered/baselines/frftotalComparison.csv")
+    comparison_file = get(ARGS, 1, "~/papers/ABCD-adhd/analyses_v3-dl-centered/output_v3-dl-centered/baselines/frftotalComparison.csv")
     output_file = get(ARGS, 2, "paper_real_data_table.tex")
     n_test = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : nothing
     make_real_data_table(comparison_file; output_file=output_file, n_test=n_test)
