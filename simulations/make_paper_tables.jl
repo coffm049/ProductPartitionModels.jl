@@ -81,7 +81,7 @@ function make_sim_table_paper(results_dir="results/v3-dl-centered"; output_file=
     
     for g in grouped
         # Condition identifiers
-        cond = DataFrame(g[1, existing_grp])
+        cond = DataFrame(g[1, grp_cols])
         
         # PPMx-common (mixDPM=true)
         t2_m1, t2_m2, cov_m1, cov_m2 = compute_method_metrics(g, "mix", :common)
