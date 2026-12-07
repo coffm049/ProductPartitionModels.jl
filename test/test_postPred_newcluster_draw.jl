@@ -9,12 +9,12 @@
 #
 # The fix draws the new-cluster parameters once per posterior sample.
 #
-# NOTE (v2.0 audit): `lik_params[k][:beta]` is the cluster's TOTAL slope, not a
-# deviation from a common effect. `llik_k` (likelihood.jl:155) uses it directly
-# as `means += z'beta`, and `independent_sampler` (NN_updater.jl:102-109)
-# estimates `prior_mean_beta` as the MEAN of those slopes. So `prior_mean_beta`
-# is a scalar shrinkage summary and must NOT be added to a cluster's slope.
-# `postPredIgnored` below pins that down, because adding it double-counts.
+# NOTE (v2.1): `lik_params[k][:beta]` is still the cluster's TOTAL slope and is
+# used directly by `llik_k` (`means += z'beta`). It must NOT have
+# `prior_mean_beta` added to it for *existing* clusters. A *new* cluster,
+# however, is drawn from the model's conditional prior around the common effect,
+# `beta_new = beta* + delta`; that centering is what the `new-cluster slope`
+# test below pins down.
 #
 # Run with:  julia --project=. test/test_postPred_newcluster_draw.jl
 
@@ -117,49 +117,45 @@ end
 end
 
 # ---------------------------------------------------------------------------
-# 2. the stored beta is the TOTAL slope; prior_mean_beta must not be added
+# 2. an existing cluster uses its stored beta directly (no double counting)
 # ---------------------------------------------------------------------------
 
-@testset "cluster slope is the stored beta, not beta* + beta" begin
+@testset "existing cluster uses stored beta, not beta* + beta" begin
 
     model = make_state()
-    Xpred = [1.0 0.5; -1.0 2.0; 0.3 -0.7]
-    ypred = zeros(3)
+    beta1 = copy(model.state.lik_params[1].beta)
+    mu1 = model.state.lik_params[1].mu
+    sig1 = model.state.lik_params[1].sig
 
-    # The predictive mean must not depend on prior_mean_beta at all. If anyone
-    # re-introduces a beta* + delta reconstruction, these differ.
-    d_with = make_draw(model; with_common=true, beta_star=[3.0, -2.0])
-    d_without = make_draw(model; with_common=false)
+    # one all-in-one-cluster draw so the predictive cluster assignment is fixed
+    d = Dict{Symbol,Any}()
+    d[:C] = ones(Int, model.n)
+    d[:lik_params] = [Dict{Symbol,Any}(:mu => mu1, :sig => sig1, :beta => beta1)]
+    d[:baseline] = Dict{Symbol,Any}(:mu0 => 0.0, :sig0 => 20.0)
+    d[:prior_mean_beta] = [3.0, -2.0]
 
+    # in-sample postPred has no new-cluster component, so every predictive mean
+    # must be exactly mu_k + z'beta_k on the global transform.
     Random.seed!(1)
-    _, _, M_with = PPM.postPred(Xpred, model, [d_with])
-    Random.seed!(1)
-    _, _, M_without = PPM.postPred(Xpred, model, [d_without])
-    @test M_with ≈ M_without
+    _, M = PPM.postPred(model, [d])
+    for i in 1:model.n
+        z = (model.X[i, :] .- model.state.Xmeans) ./ model.state.Xsds
+        @test M[1, i] ≈ mu1 + dot(z, beta1)
+    end
 
+    # and prior_mean_beta cannot move those means
+    d2 = deepcopy(d)
+    d2[:prior_mean_beta] = [50.0, -50.0]
     Random.seed!(1)
-    l_with = PPM.postPredLogdens(Xpred, ypred, model, [d_with]; crossxy=false)
-    Random.seed!(1)
-    l_without = PPM.postPredLogdens(Xpred, ypred, model, [d_without]; crossxy=false)
-    @test l_with ≈ l_without
-
-    # Sanity on magnitude: a chain carrying a huge beta* cannot move predictions.
-    d_big = make_draw(model; with_common=true, beta_star=[50.0, -50.0])
-    Random.seed!(1)
-    _, _, M_big = PPM.postPred(Xpred, model, [d_big])
-    @test M_big ≈ M_without
-
-    # Ground truth: the model's own likelihood uses beta directly
-    # (likelihood.jl:150-155 -> means = mu + z'beta). Cluster 1's mean for the
-    # first prediction row, with standardized X, must be reachable from beta1.
-    @test size(M_without, 2) == 3
+    _, M2 = PPM.postPred(model, [d2])
+    @test M ≈ M2
 end
 
 # ---------------------------------------------------------------------------
-# 3. new-cluster draw follows the model's own zero-centered prior
+# 3. new-cluster slope is centered on the shared/common effect beta*
 # ---------------------------------------------------------------------------
 
-@testset "new-cluster slope drawn from the zero-centered model prior" begin
+@testset "new-cluster slope drawn from the conditional prior around beta*" begin
 
     model = make_state()
     draw = make_draw(model; with_common=true, beta_star=[1.5, -1.0])
@@ -178,21 +174,18 @@ end
     Random.seed!(11)
     got = PPM.new_cluster_params(draw, model, upd)
 
-    # identical draw under an identical seed: the helper adds no extra randomness
-    @test got.beta ≈ raw.beta
+    # identical draw under an identical seed, shifted to the common effect
+    @test got.beta ≈ raw.beta .+ [1.5, -1.0]
     @test got.mu ≈ raw.mu
     @test got.sig ≈ raw.sig
 
-    # and it is not shifted toward the chain's beta*
-    @test !(got.beta ≈ raw.beta .+ [1.5, -1.0])
-
-    # averaged over many draws the slope sits near the model's prior center, 0
+    # averaged over many draws the slope sits near beta*
     mus = Float64[]
     for s in 1:400
         Random.seed!(s)
         push!(mus, mean(PPM.new_cluster_params(draw, model, upd).beta))
     end
-    @test abs(mean(mus)) < 0.5
+    @test mean(mus) ≈ mean([1.5, -1.0]) atol=0.25
 end
 
 # ---------------------------------------------------------------------------

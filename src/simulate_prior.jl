@@ -152,11 +152,13 @@ function sim_lik(C::Vector{Int}, X::Union{Matrix{T}, Matrix{Union{T, Missing}}, 
     Xfill = deepcopy(X)
     y = Vector{Float64}(undef, n)
 
+    # v2.1: regression covariates use the same fixed global transform as the
+    # fitted model, not cluster-specific moments.
+    Xmeans, Xsds, _ = global_moments(X)
+
     for k in 1:K
 
         C_indx_now = findall(C.==k)
-
-        mean_now, sd_now = aux_moments_k(Xstats[k], similarity) # each a vector of length p
 
         for j in 1:p
 
@@ -164,8 +166,8 @@ function sim_lik(C::Vector{Int}, X::Union{Matrix{T}, Matrix{Union{T, Missing}}, 
             n_fill = length(fill_indx)
 
             # center, scale Xfill
-            Xfill[C_indx_now,j] .-= mean_now[j]
-            Xfill[C_indx_now,j] = Xfill[C_indx_now,j] ./ sd_now[j]
+            Xfill[C_indx_now,j] .-= Xmeans[j]
+            Xfill[C_indx_now,j] = Xfill[C_indx_now,j] ./ Xsds[j]
 
             if n_fill > 0
                 Xfill[C_indx_now[fill_indx],j] = randn(n_fill)
@@ -224,3 +226,27 @@ function sim_lik(C::Vector{Int}, basemeasure::Baseline_measure)
 
     return DD
 end
+
+"""
+    add_common_effect!(lik_params, beta_star, isconst)
+
+Turn a zero-centred baseline draw for a *new* cluster into a draw from the
+model's conditional prior given the current shared/common effect:
+
+    beta_new = beta_star + delta,   delta ~ DL(0, scale).
+
+`simpri_lik_params` produces `delta` (the unconditional prior).  For standard
+PPMx `beta_star == 0`, so this is a no-op.  Constant covariates are left at
+zero because their standardised value is zero everywhere.
+"""
+function add_common_effect!(lik_params::LikParams_PPMxReg,
+    beta_star::AbstractVector{<:Real}, isconst::AbstractVector{Bool})
+    @inbounds for j in eachindex(lik_params.beta)
+        if !isconst[j]
+            lik_params.beta[j] += beta_star[j]
+        end
+    end
+    return lik_params
+end
+add_common_effect!(lik_params::LikParams_PPMx, beta_star::AbstractVector{<:Real},
+    isconst::AbstractVector{Bool}) = lik_params

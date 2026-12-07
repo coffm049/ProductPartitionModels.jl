@@ -51,6 +51,14 @@ mutable struct State_PPMx{T<:LikParams_PPMx,TT<:Baseline_measure,TTT<:Cohesion_P
     lsimilarities::Vector{Vector{TR}}
     prior_mean_beta::Vector{TR}
 
+    # v2.1: fixed (global) transform for the regression covariates.  The PPMx
+    # similarity still uses cluster-specific sufficient statistics, but every
+    # regression slope is expressed on this one scale so that a shared/common
+    # effect is well defined and comparable across clusters.
+    Xmeans::Vector{Float64}
+    Xsds::Vector{Float64}
+    Xconst::Vector{Bool}
+
     llik::TR
     iter::Int
 end
@@ -163,7 +171,13 @@ function init_PPMx(y::Vector{T}, X::Union{Matrix{T},Matrix{Union{T,Missing}},Mat
     # NEW: initiate central measure center
     prior_mean_beta = zeros(p)
 
-    return State_PPMx(C, lik_params, baseline, cohesion, similarity, lcohesions, Xstats, lsimilarities, prior_mean_beta, llik, iter)
+    # v2.1: one fixed transform for all regression covariates.  This is what
+    # makes the common-effect hierarchy coherent across clusters (see
+    # likelihood.jl/global_moments).
+    Xmeans, Xsds, Xconst = global_moments(X)
+
+    return State_PPMx(C, lik_params, baseline, cohesion, similarity, lcohesions, Xstats, lsimilarities, prior_mean_beta,
+        Xmeans, Xsds, Xconst, llik, iter)
 end
 
 """
@@ -179,7 +193,8 @@ function refresh!(state::State_PPMx, y::Vector{T}, X::Union{Matrix{T},Matrix{Uni
     if refresh_llik
 
         if typeof(state.lik_params[1]) <: LikParams_PPMxReg
-            llik = llik_all(y, X, state.C, obsXIndx, state.lik_params, Xstats_upd, state.similarity)[:llik]
+            llik = llik_all(y, X, state.C, obsXIndx, state.lik_params, Xstats_upd, state.similarity,
+                state.Xmeans, state.Xsds)[:llik]
         elseif typeof(state.lik_params[1]) <: LikParams_PPMxMean
             llik = llik_all(y, state.C, state.lik_params)[:llik]
         end

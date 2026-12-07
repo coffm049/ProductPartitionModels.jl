@@ -136,38 +136,29 @@ end
 # common < interEffect :
 # common > interEffect : somewhat promising
 
-# v2.0: reverse-transform common-effect draws from within-cluster aux scale
-# to X scale. The likelihood regresses on ziO = (X - aux_mean) / aux_sd
-# (likelihood.jl: aux_moments_k), so stored cluster betas live on the ziO
-# scale while truth (+-common) lives on the X scale. Hence:
-#   beta_X[d] = beta_zio[d] / aux_sd_k[d],
-# with aux_sd recomputed exactly as in aux_moments_k from the draw's own
-# partition. The per-draw common effect is the median over occupied clusters
-# (label-switch-free, matches the unweighted mean(slopes) truth). Y is never
-# standardized in sims (lines below), so no Y transform is needed; the
-# grand simData standardization is baked into both Y generation and model X.
-function xscale_common_draws(sim, X_nointer::AbstractMatrix, m0::Real, s0::Real, dims::Int)
+# v2.1: the regression uses one fixed (global) covariate transform, so the
+# stored common effect `prior_mean_beta` already lives on that global z-scale.
+# The X-scale effect is therefore simply
+#   beta_X[d] = beta_z[d] / global_sd[d],
+# where global_sd is computed exactly as in `global_moments` from the training
+# covariates.  Y is never standardized in sims, so no Y transform is needed.
+function xscale_common_draws(sim, X_nointer::AbstractMatrix, dims::Int)
+    _, sds, _ = ProductPartitionModels.global_moments(Matrix(X_nointer))
     S = length(sim)
     out = Matrix{Float64}(undef, dims, S)
     for (si, s) in enumerate(sim)
         C = s[:C]
         liks = s[:lik_params]
+        bs = get(s, :prior_mean_beta, nothing)
         for d in 1:dims
-            xd = view(X_nointer, :, d)
-            vals = Float64[]
-            for k in unique(C)
-                (k >= 1 && k <= length(liks)) || continue
-                idx = findall(C .== k)
-                isempty(idx) && continue
-                n = length(idx)
-                xv = xd[idx]
-                sumx = sum(xv)
-                xbar = sumx / n
-                ss = sum(xv .^ 2) - n * xbar^2
-                aux_sd = sqrt((s0 + ss + n * (xbar - m0)^2 / (n + 1)) / (n + 1))
-                push!(vals, liks[k][:beta][d+1] / aux_sd)
+            if bs !== nothing
+                out[d, si] = bs[d+1] / sds[d]
+            else
+                # legacy chains: median over occupied clusters
+                vals = [liks[k][:beta][d+1] for k in unique(C)
+                        if k >= 1 && k <= length(liks)]
+                out[d, si] = isempty(vals) ? NaN : median(vals) / sds[d]
             end
-            out[d, si] = median(vals)
         end
     end
     return out
@@ -317,12 +308,12 @@ function simExperiment(rng::AbstractRNG; N::Int=100, fractions::Vector{Float64}=
 
     commonBeta0 = [s[:prior_mean_beta][1] for s in sim]
     meanBeta0 = mean(commonBeta0)
-    # v2.0: X-scale common-effect draws (reverse within-cluster aux transform;
-    # see xscale_common_draws). Rows d=1:dims correspond to X1..Xdims with
-    # truth (-1)^(d-1) * common. Intercept [1] intentionally left on raw scale.
-    _xsim = model.state.similarity
+    # v2.1: X-scale common-effect draws (divide the global z-scale effect by
+    # the fixed global sd; see xscale_common_draws). Rows d=1:dims correspond
+    # to X1..Xdims with truth (-1)^(d-1) * common. Intercept [1] intentionally
+    # left on raw scale.
     _Xnoi = Matrix(df[:, ["X$d" for d in 1:dims]])
-    _commonX = xscale_common_draws(sim, _Xnoi, _xsim.m0, _xsim.sd^2, dims)
+    _commonX = xscale_common_draws(sim, _Xnoi, dims)
     commonBeta1 = _commonX[1, :]
 
     # lineplot(commonBeta1)

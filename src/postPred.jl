@@ -31,6 +31,15 @@ function new_cluster_params(s_entry::AbstractDict, model::Model_PPMx,
         model.p, model.state.lik_params[1], update_params
     )
 
+    # v2.1: a new cluster's slope is drawn from the hierarchical prior
+    # conditional on the current shared/common effect, beta_new = beta* + delta.
+    # `simpri_lik_params` supplies delta; adding beta* restores the centering
+    # that the model's own cluster update uses.
+    beta_star = get(s_entry, :prior_mean_beta, nothing)
+    if beta_star !== nothing
+        add_common_effect!(lik_params_new, beta_star, model.state.Xconst)
+    end
+
     return lik_params_new
 end
 
@@ -98,22 +107,15 @@ function postPred(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
     Mean_pred = Matrix{typeof(model.y[1])}(undef, n_sim, n_pred)
 
     lcohes1 = log_cohesion(Cohesion_CRP(model.state.cohesion.logα, 1, true))
-    x_mean_empty, x_sd_empty = aux_moments_empty(model.state.similarity)
+    # v2.1: one fixed covariate transform for all clusters/new clusters.
+    Xmeans = model.state.Xmeans
+    Xsds = model.state.Xsds
 
     for ii in 1:n_sim
 
         lcohesions, Xstats, lsimilarities = get_lcohlsim(sims[ii][:C], model.X, model.state.cohesion, model.state.similarity)
         K = length(lcohesions)
         S = StatsBase.counts(sims[ii][:C], K)
-
-        if typeof(model.state.lik_params[1]) <: LikParams_PPMxReg
-            Xbars = Matrix{typeof(model.y[1])}(undef, K, model.p)
-            Sds = Matrix{typeof(model.y[1])}(undef, K, model.p)
-
-            for k in 1:K
-                Xbars[k, :], Sds[k, :] = aux_moments_k(Xstats[k], model.state.similarity)
-            end
-        end
 
         # draw the new-singleton component once per posterior sample, so every
         # observation in this draw is scored against the same parameters
@@ -142,7 +144,7 @@ function postPred(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
                     end
 
                     if obsXIndx_pred[i].n_obs > 0
-                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] - Xbars[C_i, obsXIndx_pred[i].indx_obs]) ./ Sds[C_i, obsXIndx_pred[i].indx_obs]
+                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] - Xmeans[obsXIndx_pred[i].indx_obs]) ./ Xsds[obsXIndx_pred[i].indx_obs]
                         mean_now += z' * beta_k[obsXIndx_pred[i].indx_obs]
                     end
                 end
@@ -158,7 +160,7 @@ function postPred(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
                     end
 
                     if obsXIndx_pred[i].n_obs > 0
-                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] .- x_mean_empty) ./ x_sd_empty
+                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] .- Xmeans[obsXIndx_pred[i].indx_obs]) ./ Xsds[obsXIndx_pred[i].indx_obs]
                         mean_now += z' * lik_params_new.beta[obsXIndx_pred[i].indx_obs]
                     end
                 end
@@ -190,15 +192,6 @@ function postPred(model::Model_PPMx,
         K = length(lcohesions)
         # S = StatsBase.counts(sims[ii][:C], K)
 
-        if typeof(model.state.lik_params[1]) <: LikParams_PPMxReg
-            Xbars = Matrix{typeof(model.y[1])}(undef, K, model.p)
-            Sds = Matrix{typeof(model.y[1])}(undef, K, model.p)
-
-            for k in 1:K
-                Xbars[k, :], Sds[k, :] = aux_moments_k(Xstats[k], model.state.similarity)
-            end
-        end
-
         for i in 1:model.n
             # draw y value
             C_i = deepcopy(sims[ii][:C][i])
@@ -211,7 +204,7 @@ function postPred(model::Model_PPMx,
                 end
             
                 if model.obsXIndx[i].n_obs > 0
-                    z = (model.X[i, model.obsXIndx[i].indx_obs] - Xbars[C_i, model.obsXIndx[i].indx_obs]) ./ Sds[C_i, model.obsXIndx[i].indx_obs]
+                    z = (model.X[i, model.obsXIndx[i].indx_obs] - model.state.Xmeans[model.obsXIndx[i].indx_obs]) ./ model.state.Xsds[model.obsXIndx[i].indx_obs]
                     mean_now += z' * sims[ii][:lik_params][C_i][:beta][model.obsXIndx[i].indx_obs]
                 end
             end
@@ -264,7 +257,9 @@ function postPredLogdens(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
     end
 
     lcohes1 = log_cohesion(Cohesion_CRP(model.state.cohesion.logα, 1, true))
-    x_mean_empty, x_sd_empty = aux_moments_empty(model.state.similarity)
+    # v2.1: one fixed covariate transform for all clusters/new clusters.
+    Xmeans = model.state.Xmeans
+    Xsds = model.state.Xsds
 
     halflog2pi = 0.5*log(2π)
 
@@ -273,15 +268,6 @@ function postPredLogdens(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
         lcohesions, Xstats, lsimilarities = get_lcohlsim(sims[ii][:C], model.X, model.state.cohesion, model.state.similarity)
         K = length(lcohesions)
         S = StatsBase.counts(sims[ii][:C], K)
-
-        if typeof(model.state.lik_params[1]) <: LikParams_PPMxReg
-            Xbars = Matrix{typeof(model.y[1])}(undef, K, model.p)
-            Sds = Matrix{typeof(model.y[1])}(undef, K, model.p)
-
-            for k in 1:K
-                Xbars[k, :], Sds[k, :] = aux_moments_k(Xstats[k], model.state.similarity)
-            end
-        end
 
         # draw the new-singleton component once per posterior sample, so every
         # observation in this draw is scored against the same parameters
@@ -306,7 +292,7 @@ function postPredLogdens(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
                     end
 
                     if obsXIndx_pred[i].n_obs > 0
-                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] - Xbars[k, obsXIndx_pred[i].indx_obs]) ./ Sds[k, obsXIndx_pred[i].indx_obs]
+                        z = (Xpred[i, obsXIndx_pred[i].indx_obs] - Xmeans[obsXIndx_pred[i].indx_obs]) ./ Xsds[obsXIndx_pred[i].indx_obs]
                         mean_now[k] += z' * beta_k[obsXIndx_pred[i].indx_obs]
                     end
                 end
@@ -321,7 +307,7 @@ function postPredLogdens(Xpred::Union{Matrix{T},Matrix{Union{T,Missing}}},
                 end
 
                 if obsXIndx_pred[i].n_obs > 0
-                    z = (Xpred[i, obsXIndx_pred[i].indx_obs] .- x_mean_empty) ./ x_sd_empty
+                    z = (Xpred[i, obsXIndx_pred[i].indx_obs] .- Xmeans[obsXIndx_pred[i].indx_obs]) ./ Xsds[obsXIndx_pred[i].indx_obs]
                     mean_now[K+1] += z' * lik_params_new.beta[obsXIndx_pred[i].indx_obs]
                 end
             end

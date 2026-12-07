@@ -7,6 +7,8 @@ struct TargetArgs_EsliceBetas{T<:Real,TT<:LikParams_PPMxReg,TTT<:Similarity_PPMx
     lik_params_k::TT
     Xstats_k::Vector{TTT}
     similarity::TTTT
+    Xmeans::Vector{Float64}
+    Xsds::Vector{Float64}
 end
 
 struct TargetArgs_sliceSig_Reg{T<:Real} <: TargetArgs
@@ -34,7 +36,7 @@ function llik_k_forEsliceBeta(beta_cand::Vector{T}, args::TargetArgs_EsliceBetas
     lik_params_cand.beta = beta_cand
 
     return llik_k(args.y_k, args.X_k, args.ObsXIndx_k, lik_params_cand,
-        args.Xstats_k, args.similarity)
+        args.Xstats_k, args.similarity, args.Xmeans, args.Xsds)
 end
 
 function llik_k_forSliceSig_Reg(sig_cand::Real, args::TargetArgs_sliceSig_Reg)
@@ -92,11 +94,13 @@ function update_lik_params!(model::Model_PPMx,
             beta0 = repeat([0.1], p)
             model.prior.base = Prior_base(mu0, kappa0, alpha0, beta0)
         else
-            mu0 = model.state.prior_mean_beta
-            #mu0 = repeat([0.0], p)
-            kappa0 = model.prior.base.precision  # Try out precision of 1.0, and 1e-2
-            alpha0 = model.prior.base.alpha # consider a less informative prior (alpha = 2, beta = 1) for instance 
-            beta0 = model.prior.base.beta  # Prior scale for σ^2
+            # v2.1: use the user-specified fixed prior center for the common
+            # effect.  Using the previous draw (v2.0) made the prior depend on
+            # the current state and let beta* drift.
+            mu0 = collect(model.prior.base.center)
+            kappa0 = model.prior.base.precision
+            alpha0 = model.prior.base.alpha
+            beta0 = model.prior.base.beta
         end
 
         # Run the sampler
@@ -122,6 +126,9 @@ function update_lik_params!(model::Model_PPMx,
         mu_sample = median(mu_sample, dims=2)
         sigma2_sample = median(sigma2_sample, dims=2)
         model.state.prior_mean_beta = mu_sample[:, 1]
+        # Constant columns carry no regression information.  Keep their
+        # common-effect entry at zero so they cannot contaminate the hierarchy.
+        model.state.prior_mean_beta[model.state.Xconst] .= 0.0
         prior_mean_beta = model.state.prior_mean_beta
 
 
@@ -154,7 +161,8 @@ function update_lik_params!(model::Model_PPMx,
                     prior_mean_beta, prior_var_beta,
                     llik_k_forEsliceBeta,
                     TargetArgs_EsliceBetas(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k],
-                        model.state.lik_params[k], model.state.Xstats[k], model.state.similarity),
+                        model.state.lik_params[k], model.state.Xstats[k], model.state.similarity,
+                        model.state.Xmeans, model.state.Xsds),
                     sliceiter
                 )
 
@@ -179,7 +187,8 @@ function update_lik_params!(model::Model_PPMx,
                 )
             else
                 beta_upd_stats = llik_k(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k],
-                    model.state.lik_params[k], model.state.Xstats[k], model.state.similarity)
+                    model.state.lik_params[k], model.state.Xstats[k], model.state.similarity,
+                    model.state.Xmeans, model.state.Xsds)
             end
 
             # reduce shrinkage

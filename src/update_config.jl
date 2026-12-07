@@ -82,14 +82,14 @@ function update_Ci!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int},
     for k in 1:K
         indx_k = findall(model.state.C .== k) ## currently, C[i] = 0, so obs i gets omitted from the calculation
         if wasnot_single && (k == Ci_old)
-            llik0[k] = llik_k(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k], model.state.lik_params[k], Xstats0[k], model.state.similarity)[:llik]
+            llik0[k] = llik_k(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k], model.state.lik_params[k], Xstats0[k], model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
             llik1[k] = deepcopy(llik_old[k])
         elseif (k == Ci_old)
             llik0[k] = 0.0
             llik1[k] = deepcopy(llik_old[k])
         else # k != Ci_old
             indx_k_cand = vcat(indx_k, i)
-            llik1[k] = llik_k(model.y[indx_k_cand], model.X[indx_k_cand, :], model.obsXIndx[indx_k_cand], model.state.lik_params[k], Xstats1[k], model.state.similarity)[:llik]
+            llik1[k] = llik_k(model.y[indx_k_cand], model.X[indx_k_cand, :], model.obsXIndx[indx_k_cand], model.state.lik_params[k], Xstats1[k], model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
         end
     end
 
@@ -100,8 +100,9 @@ function update_Ci!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int},
     end
 
     if M_newclust > 0
-        lik_params_extra = [simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params) for kk in 1:M_newclust]
-        llik_newclust = [llik_k(model.y[[i]], model.X[[i], :], [model.obsXIndx[i]], lik_params_extra[kk], Xstats_newclust, model.state.similarity)[:llik] for kk in 1:M_newclust]
+        lik_params_extra = [add_common_effect!(simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params),
+            model.state.prior_mean_beta, model.state.Xconst) for kk in 1:M_newclust]
+        llik_newclust = [llik_k(model.y[[i]], model.X[[i], :], [model.obsXIndx[i]], lik_params_extra[kk], Xstats_newclust, model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik] for kk in 1:M_newclust]
         llik_wgts_newclust = sum_llik0 .+ llik_newclust
     end
 
@@ -229,7 +230,7 @@ function update_Ci_MH_Reg!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int}, ll
 
             indx_Ci_cand = findall(model.state.C .== Ci_cand)
             indx_Ci_cand = vcat(indx_Ci_cand, i)
-            llik_Ci_cand = llik_k(model.y[indx_Ci_cand], model.X[indx_Ci_cand, :], model.obsXIndx[indx_Ci_cand], model.state.lik_params[Ci_cand], Xstats1[Ci_cand], model.state.similarity)[:llik]
+            llik_Ci_cand = llik_k(model.y[indx_Ci_cand], model.X[indx_Ci_cand, :], model.obsXIndx[indx_Ci_cand], model.state.lik_params[Ci_cand], Xstats1[Ci_cand], model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
             llik_as_single = llik_vec[Ci_cand] + llik_vec[Ci_old]
 
             lp_accpt = lsum_cgratios + llik_Ci_cand - lcg_single - llik_as_single
@@ -265,8 +266,9 @@ function update_Ci_MH_Reg!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int}, ll
 
             lcg_single = lcohes_newclust + sum(lsimilar_newclust)
 
-            lik_params_extra = simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params)
-            llik_newclust = llik_k(model.y[[i]], model.X[[i], :], [model.obsXIndx[i]], lik_params_extra, Xstats_newclust, model.state.similarity)[:llik]
+            lik_params_extra = add_common_effect!(simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params),
+                model.state.prior_mean_beta, model.state.Xconst)
+            llik_newclust = llik_k(model.y[[i]], model.X[[i], :], [model.obsXIndx[i]], lik_params_extra, Xstats_newclust, model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
 
             ## get cohesions, Xstats, and similarities each with obs i hypothetically in or out of each cluster
             lcohesions0 = deepcopy(model.state.lcohesions)
@@ -300,7 +302,7 @@ function update_Ci_MH_Reg!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int}, ll
             indx_Ci_wo_i = findall(model.state.C .== Ci_old)
             indx_Ci_wo_i = setdiff(indx_Ci_wo_i, i)
             llik_Ci_wo_i = llik_k(model.y[indx_Ci_wo_i], model.X[indx_Ci_wo_i, :], model.obsXIndx[indx_Ci_wo_i],
-                model.state.lik_params[Ci_old], Xstats0_Ci_old, model.state.similarity)[:llik]
+                model.state.lik_params[Ci_old], Xstats0_Ci_old, model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
             llik_as_single = llik_Ci_wo_i + llik_newclust
 
             lp_accpt = lcg_single + llik_as_single - lsum_cgratios - llik_vec[Ci_old]
@@ -378,14 +380,14 @@ function update_Ci_MH_Reg!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int}, ll
             indx_Ci_old_wo = findall(model.state.C .== Ci_old)
             indx_Ci_old_wo = setdiff(indx_Ci_old_wo, i)
             llik_Ci_old_wo = llik_k(model.y[indx_Ci_old_wo], model.X[indx_Ci_old_wo, :], model.obsXIndx[indx_Ci_old_wo],
-                model.state.lik_params[Ci_old], Xstats0_Ci_old, model.state.similarity)[:llik]
+                model.state.lik_params[Ci_old], Xstats0_Ci_old, model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
 
             llik_Ci_cand_wo = llik_vec[Ci_cand]
 
             indx_Ci_cand_w = findall(model.state.C .== Ci_cand)
             indx_Ci_cand_w = push!(indx_Ci_cand_w, i)
             llik_Ci_cand_w = llik_k(model.y[indx_Ci_cand_w], model.X[indx_Ci_cand_w, :], model.obsXIndx[indx_Ci_cand_w],
-                model.state.lik_params[Ci_cand], Xstats1[Ci_cand], model.state.similarity)[:llik]
+                model.state.lik_params[Ci_cand], Xstats1[Ci_cand], model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
 
             lp_accpt = lsum_cgratios_num + llik_Ci_cand_w + llik_Ci_old_wo - lsum_cgratios_denom - llik_Ci_cand_wo - llik_Ci_old_w
 
@@ -485,7 +487,8 @@ function update_Ci_MH_Mean!(model::Model_PPMx, i::Int, K::Int, S::Vector{Int}, l
 
             lcg_single = lcohes_newclust + sum(lsimilar_newclust)
 
-            lik_params_extra = simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params)
+            lik_params_extra = add_common_effect!(simpri_lik_params(model.state.baseline, model.p, model.state.lik_params[1], update_lik_params),
+                model.state.prior_mean_beta, model.state.Xconst)
             llik_newclust = llik_k(model.y[[i]], lik_params_extra)[:llik]
 
             ## get cohesions, Xstats, and similarities each with obs i hypothetically in or out of each cluster
@@ -646,7 +649,7 @@ function update_C!(model::Model_PPMx,
 
         for k in 1:K
             indx_k = findall(model.state.C .== k)
-            llik_now[k] = llik_k(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k], model.state.lik_params[k], model.state.Xstats[k], model.state.similarity)[:llik]
+            llik_now[k] = llik_k(model.y[indx_k], model.X[indx_k, :], model.obsXIndx[indx_k], model.state.lik_params[k], model.state.Xstats[k], model.state.similarity, model.state.Xmeans, model.state.Xsds)[:llik]
         end
 
         if method == :MH
