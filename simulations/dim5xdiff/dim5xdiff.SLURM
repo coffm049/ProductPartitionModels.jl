@@ -45,12 +45,12 @@ export LD_LIBRARY_PATH="$R_HOME/lib:$LD_LIBRARY_PATH"
 export LD_PRELOAD="/projects/standard/gdc/public/envs/r-salso/lib/libstdc++.so.6"
 export PATH="$R_HOME/bin:$PATH"
 
-# v2.0 estimator: use the manually-pulled v2.0 checkout (pull manually on HPC
+# v2.1 estimator: use the manually-pulled v2.1 checkout (pull manually on HPC
 # before submitting; no auto fetch/pull here to avoid concurrent index.lock races).
 # Outputs go to results/v3-dl-centered/ (see sim.jl); previous results/*.csv untouched.
-if [ "$(git -C ~/software/ProductPartitionModels.jl rev-parse --abbrev-ref HEAD)" != "v2.0" ]; then
+if [ "$(git -C ~/software/ProductPartitionModels.jl rev-parse --abbrev-ref HEAD)" != "v2.1" ]; then
   sleep $((RANDOM % 20))
-  git -C ~/software/ProductPartitionModels.jl checkout v2.0
+  git -C ~/software/ProductPartitionModels.jl checkout v2.1
 fi
 cd ~/software/ProductPartitionModels.jl/simulations_v3-dl-centered
 
