@@ -117,7 +117,7 @@ function simData(
     if plotSim & (dims == 2)
         # X marginal
         px1 = @df df density(:X1, group=:group, fillopacity=1 / 2, title="X1 marginal")
-        px2 = @df df density(:X2, group=:group, fillopacity=1 / 2, title="X1 marginal")
+        px2 = @df df density(:X2, group=:group, fillopacity=1 / 2, title="X2 marginal")
         py = @df df density(:Y, group=:group, fillopacity=1 / 2, title="Y marginal"; permute=(:x, :y))
         xflip!(py)
         pyx1 = @df df scatter(:X1, :Y, group=:group, opacity=1 / 2, title="Y|X1")
