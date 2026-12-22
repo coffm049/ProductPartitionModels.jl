@@ -11,20 +11,6 @@ struct TargetArgs_EsliceBetas{T<:Real,TT<:LikParams_PPMxReg,TTT<:Similarity_PPMx
     Xsds::Vector{Float64}
 end
 
-struct TargetArgs_sliceSig_Reg{T<:Real} <: TargetArgs
-    y_k::Vector{T}
-    means::Vector{T}
-    vars::Vector{T}
-    sig_old::T
-
-    beta::Vector{T}
-    tau0::T
-    tau::T
-    phi::Vector{T}
-    psi::Vector{T}
-    prior_mean::Vector{T}
-end
-
 struct TargetArgs_sliceSig_noReg{T<:Real} <: TargetArgs
     y_k::Vector{T}
     lik_params_k::LikParams_PPMxMean
@@ -37,27 +23,6 @@ function llik_k_forEsliceBeta(beta_cand::Vector{T}, args::TargetArgs_EsliceBetas
 
     return llik_k(args.y_k, args.X_k, args.ObsXIndx_k, lik_params_cand,
         args.Xstats_k, args.similarity, args.Xmeans, args.Xsds)
-end
-
-function llik_k_forSliceSig_Reg(sig_cand::Real, args::TargetArgs_sliceSig_Reg)
-
-    llik_k_tmp = llik_k(args.y_k, args.means, args.vars, args.sig_old, sig_cand)
-    llik_kk = llik_k_tmp[:llik]
-
-    prior_var_beta = args.tau^2 .* sig_cand^2 .*
-                     args.tau0^2 .* args.phi .^ 2 .* args.psi
-
-    lpri_beta = 0.0
-    for ell in 1:length(args.beta)
-        vv = prior_var_beta[ell]
-        # v2.0: center the DL prior at the current global common effect so
-        # shrinkage pulls toward beta* (nominal coverage) instead of 0.
-        lpri_beta += -0.5 * log(2π) - 0.5 * log(vv) - 0.5 * (args.beta[ell] - args.prior_mean[ell])^2 / vv
-    end
-
-    llik_kk += lpri_beta
-
-    return Dict(:llik => llik_kk, :means => llik_k_tmp[:means], :vars => llik_k_tmp[:vars])
 end
 
 function llik_k_forSliceSig_noReg(sig_cand::Real, args::TargetArgs_sliceSig_noReg)
@@ -113,19 +78,16 @@ function update_lik_params!(model::Model_PPMx,
         #                      beta0,
         #                      5000)
         # mean(mu_sample, dims = 2)
-        beta_sigs = [model.state.lik_params[k].beta_hypers.tau^2 .* model.state.lik_params[k].sig^2 .*
-                         model.state.baseline.tau0^2 .*
+        beta_sigs = [model.state.lik_params[k].beta_hypers.tau^2 .*
                          model.state.lik_params[k].beta_hypers.phi .^ 2 .*
             model.state.lik_params[k].beta_hypers.psi for k in occ_keys]
         beta_sigs = hcat(beta_sigs...)'
-        # v2.0: draw the common effect from its Normal-IG posterior and keep
-        # the posterior median (robust, matches simFunctions reporting). The
-        # previous median(Betas) overwrite is removed so shrinkage no longer
-        # collapses beta* toward 0. nsamps=200 stabilizes the median.
-        mu_sample, sigma2_sample = independent_sampler(Betas, beta_sigs, mu0, clustCounts, kappa0, alpha0, beta0, 200)
-        mu_sample = median(mu_sample, dims=2)
-        sigma2_sample = median(sigma2_sample, dims=2)
-        model.state.prior_mean_beta = mu_sample[:, 1]
+        # Draw the common effect beta* from its Normal-IG posterior and retain
+        # the single draw as the MCMC state (saved per iteration in sims via
+        # prior_mean_beta). Previously the componentwise median of 200 draws
+        # was plugged in, which under-states posterior uncertainty in beta*.
+        mu_sample, sigma2_sample = independent_sampler(Betas, beta_sigs, mu0, clustCounts, kappa0, alpha0, beta0, 1)
+        model.state.prior_mean_beta = copy(mu_sample[:, 1])
         # Constant columns carry no regression information.  Keep their
         # common-effect entry at zero so they cannot contaminate the hierarchy.
         model.state.prior_mean_beta[model.state.Xconst] .= 0.0
@@ -147,8 +109,7 @@ function update_lik_params!(model::Model_PPMx,
         if typeof(model.state.lik_params[k]) <: LikParams_PPMxReg
             if (:beta in update)
                 ## update betas, produces vectors of obs-specific means and variances
-                prior_var_beta = model.state.lik_params[k].beta_hypers.tau^2 .* model.state.lik_params[k].sig^2 .*
-                                 model.state.baseline.tau0^2 .*
+                prior_var_beta = model.state.lik_params[k].beta_hypers.tau^2 .*
                                  model.state.lik_params[k].beta_hypers.phi .^ 2 .*
                                  model.state.lik_params[k].beta_hypers.psi
                 if all(prior_var_beta .<= 0.0)
@@ -167,9 +128,7 @@ function update_lik_params!(model::Model_PPMx,
                 )
 
                 ## update beta hypers (could customize a function here to accommodate different shrinkage priors)
-                z = (model.state.lik_params[k].beta .- prior_mean_beta) ./
-                    model.state.baseline.tau0 ./
-                    model.state.lik_params[k].sig
+                z = model.state.lik_params[k].beta .- prior_mean_beta
                 z[z .== 0.0] .= eps(eltype(z))
 
                 model.state.lik_params[k].beta_hypers.psi = update_ψ(model.state.lik_params[k].beta_hypers.phi,
@@ -197,17 +156,18 @@ function update_lik_params!(model::Model_PPMx,
             # model.state.lik_params[k].beta_hypers.phi = repeat([1.0], pvars)
             # model.state.lik_params[k].beta_hypers.psi = repeat([1.0], pvars)
 
-            ## update sig, which preserves means to be modified in the update for means
+            ## update sig^2 from its InverseGamma full conditional (Gibbs):
+            ## sig^2 | rest ~ IG(alpha_sigma + n_k/2, beta_sigma + RSS_k/2),
+            ## where RSS_k uses the current means (mu_k + x'beta_k). Preserves
+            ## the per-observation variances for the intercept update below.
             if (:sig in update)
-                model.state.lik_params[k].sig, sig_upd_stats, iters_sslice = shrinkSlice(model.state.lik_params[k].sig,
-                    model.state.baseline.sig_lower, model.state.baseline.sig_upper,
-                    llik_k_forSliceSig_Reg,
-                    TargetArgs_sliceSig_Reg(model.y[indx_k], beta_upd_stats[:means], beta_upd_stats[:vars], model.state.lik_params[k].sig,
-                        model.state.lik_params[k].beta, model.state.baseline.tau0, model.state.lik_params[k].beta_hypers.tau,
-                        model.state.lik_params[k].beta_hypers.phi, model.state.lik_params[k].beta_hypers.psi, prior_mean_beta),
-                    sliceiter
-                ) # sig_old doesn't need to be updated during intermediate proposals of slice sampler--vars isn't updated either,
-            # so each step evaluates against the same (original) set of target args. This allows us to use the generic slice sampler code.
+                sig_old = model.state.lik_params[k].sig
+                rss_k = sum((model.y[indx_k] .- beta_upd_stats[:means]) .^ 2)
+                shape_k = model.state.baseline.alpha_sigma + length(indx_k) / 2
+                scale_k = model.state.baseline.beta_sigma + rss_k / 2
+                model.state.lik_params[k].sig = sqrt(rand(InverseGamma(shape_k, scale_k)))
+                vars_k = beta_upd_stats[:vars] .- sig_old^2 .+ model.state.lik_params[k].sig^2
+                sig_upd_stats = Dict(:means => beta_upd_stats[:means], :vars => vars_k, :llik => beta_upd_stats[:llik])
             else
                 sig_upd_stats = deepcopy(beta_upd_stats) # means (indx 2) and vars (indx 3) that get used haven't changed
             end

@@ -124,7 +124,10 @@ mutable struct Baseline_NormDLUnif <: Baseline_measure
     sig_upper::Real
     sig_lower::Real
 
-    Baseline_NormDLUnif(mu0, sig0, tau0, sig_upper) = new(mu0, sig0, tau0, sig_upper, 1.0e-6) # lower bound on error sd
+    alpha_sigma::Real # InverseGamma shape for sig^2
+    beta_sigma::Real  # InverseGamma scale for sig^2
+
+    Baseline_NormDLUnif(mu0, sig0, tau0, sig_upper) = new(mu0, sig0, tau0, sig_upper, 1.0e-6, 2.0, 1.0)
 end
 
 """

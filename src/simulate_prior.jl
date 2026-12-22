@@ -74,12 +74,12 @@ end
 function simpri_lik_params(basemeasure::Baseline_NormDLUnif, p::Int)
 
     ϕ = rand(Dirichlet(p, 1.0/p))
-    τ = rand(Gamma(1.0, 2.0 * basemeasure.tau0))
+    τ = rand(Gamma(1.0, 2.0))
     ψ = rand(Exponential(2.0), p)
     β = randn(p) .* τ .* ϕ .* sqrt.(ψ)
 
     μ = randn() .* basemeasure.sig0 .+ basemeasure.mu0
-    σ = rand(Uniform(basemeasure.sig_lower, basemeasure.sig_upper))
+    σ = sqrt(rand(InverseGamma(basemeasure.alpha_sigma, basemeasure.beta_sigma)))
 
     return LikParams_PPMxReg(μ, σ, β, Hypers_DirLap(ϕ, ψ, τ))
 end
@@ -87,7 +87,7 @@ function simpri_lik_params(basemeasure::Baseline_NormDLUnif, p::Int, lik_params_
 
     if (:beta in whichsim)
         ϕ = rand(Dirichlet(p, 1.0/p))
-        τ = rand(Gamma(1.0, 2.0 * basemeasure.tau0))
+        τ = rand(Gamma(1.0, 2.0))
         ψ = rand(Exponential(2.0), p)
         β = randn(p) .* τ .* ϕ .* sqrt.(ψ)
     else
@@ -104,7 +104,7 @@ function simpri_lik_params(basemeasure::Baseline_NormDLUnif, p::Int, lik_params_
     end
 
     if (:sig in whichsim)
-        σ = rand(Uniform(basemeasure.sig_lower, basemeasure.sig_upper))
+        σ = sqrt(rand(InverseGamma(basemeasure.alpha_sigma, basemeasure.beta_sigma)))
     else
         σ = deepcopy(lik_params_template.sig)
     end

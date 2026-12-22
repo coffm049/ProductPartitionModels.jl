@@ -124,14 +124,14 @@ function init_PPMx(y::Vector{T}, X::Union{Matrix{T},Matrix{Union{T,Missing}},Mat
             lik_params = [LikParams_PPMxReg(randn(), # mu
                 rand(Uniform(baseline.sig_lower, baseline.sig_upper)), # sig
                 randn(p), # beta
-                Hypers_DirLap(rand(Dirichlet(p, 1.0)), rand(Exponential(0.5), p), rand(Exponential(0.5 * baseline.tau0))) # beta hypers
+                Hypers_DirLap(rand(Dirichlet(p, 1.0)), rand(Exponential(0.5), p), rand(Exponential(0.5))) # beta hypers
             )
                           for k in 1:K]
         else
             lik_params = [LikParams_PPMxReg(0.0, # mu
                 0.1 * baseline.sig_upper, # sig
                 zeros(p), # beta
-                Hypers_DirLap(fill(1.0 / p, p), fill(0.5, p), 0.5 * baseline.tau0) # beta hypers
+                Hypers_DirLap(fill(1.0 / p, p), fill(0.5, p), 0.5) # beta hypers
             )
                           for k in 1:K]
         end
