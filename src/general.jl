@@ -118,7 +118,7 @@ function init_PPMx(y::Vector{T}, X::Union{Matrix{T},Matrix{Union{T,Missing}},Mat
     S = StatsBase.counts(C, K)
 
     if sampling_model == :Reg
-        baseline = Baseline_NormDLUnif(0.0, 5.0, 0.1, 10.0)
+        baseline = Baseline_NormDLUnif(0.0, 5.0, 10.0)
 
         if lik_rand
             lik_params = [LikParams_PPMxReg(randn(), # mu

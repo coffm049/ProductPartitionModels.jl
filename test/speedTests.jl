@@ -84,7 +84,6 @@ for n in [100, 300]
         model.state.baseline.sig_upper = 1.5
         
         if sampling_model == :Reg
-          model.state.baseline.tau0 = 0.1
         end
         
         bb = @benchmarkable mcmc!($model, 1000,

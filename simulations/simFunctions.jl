@@ -196,7 +196,6 @@ function simExperiment(rng::AbstractRNG; N::Int=100, fractions::Vector{Float64}=
     # niters is a multiple of 5).
     trimid = max(round(Int, niters * 3 / 5), 1)
     simid = max(niters - trimid, 1)
-    model.state.baseline.tau0 = 1.0
     mcmc!(model, trimid; mixDPM=true)
     sim = mcmc!(model, simid; mixDPM=true)
     mean([s[:prior_mean_beta][2] for s in sim])

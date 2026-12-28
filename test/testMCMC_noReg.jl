@@ -88,7 +88,7 @@ M_newclust = 1
 if sampling_model == :Mean
     G0 = Baseline_NormUnif(mu0, sig0, sigmax)
 elseif sampling_model == :Reg
-    G0 = Baseline_NormDLUnif(mu0, sig0, 0.1, sigmax)
+    G0 = Baseline_NormDLUnif(mu0, sig0, sigmax)
 end
 
 model = Model_PPMx(y, X, 0, # C_init = 0 --> n clusters ; 1 --> 1 cluster

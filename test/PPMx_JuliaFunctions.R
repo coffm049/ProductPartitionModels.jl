@@ -51,9 +51,8 @@ fit_PPMx = function(y, X, Xpred, nburn, nkeep, nthin, pred_insamp=FALSE,
     
     julia_assign("base_mu0", baseline$mu0)
     julia_assign("base_sig0", baseline$sig0)
-    julia_assign("base_tau0", baseline$tau0)
     julia_assign("base_sig_upper", baseline$sig_upper)
-    julia_command("G0 = Baseline_NormDLUnif(base_mu0, base_sig0, base_tau0, base_sig_upper)", show_value=FALSE)
+    julia_command("G0 = Baseline_NormDLUnif(base_mu0, base_sig0, base_sig_upper)", show_value=FALSE)
     
     julia_assign("basePri_mu0_mean", baseline_prior$mu0_mean)
     julia_assign("basePri_mu0_sd", baseline_prior$mu0_sd)

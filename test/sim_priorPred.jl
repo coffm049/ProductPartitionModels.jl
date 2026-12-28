@@ -69,9 +69,8 @@ lcohes, Xstat, lsimilar = get_lcohlsim(C, X, cohesion, similarity)
 ## G0; controls only y|x
 μ0 = 0.0
 σ0 = 20.0
-τ0 = 1.0 # scale of DL shrinkage
 σ_upper = 10.0
-G0 = Baseline_NormDLUnif(μ0, σ0, τ0, σ_upper)
+G0 = Baseline_NormDLUnif(μ0, σ0, σ_upper)
 
 y, μ, β, σ = sim_lik(C, X, similarity, Xstat, G0)
 

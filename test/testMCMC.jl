@@ -111,8 +111,6 @@ lcohes, Xstat, lsimilar = get_lcohlsim(C, X, cohesion, similarity)
 ## G0; controls only y|x
 μ0 = 0.0
 σ0 = 5.0
-τ0 = 0.1 # scale of DL shrinkage
-# τ0 = 5.0 # scale of DL shrinkage
 # σ_upper = 10.0
 σ_upper = 3.0
 # σ_upper = 1.1
@@ -125,7 +123,7 @@ if sampling_model == :Mean
     G0 = Baseline_NormUnif(μ0, σ0, σ_upper)
     DD_sim = sim_lik(C, G0)
 elseif sampling_model == :Reg
-    G0 = Baseline_NormDLUnif(μ0, σ0, τ0, σ_upper)
+    G0 = Baseline_NormDLUnif(μ0, σ0, σ_upper)
     DD_sim = sim_lik(C, X, similarity, Xstat, G0)
 end
 # @enter sim_lik(C, X, similarity, Xstat, G0)
@@ -160,13 +158,9 @@ model.state.similarity = deepcopy(similarity)
 # model.prior.baseline = Prior_baseline_NormDLUnif(0.0, 10.0/y_sd, 30.0/y_sd)
 
 model.prior
-# model.prior.baseline.tau02_sh = 49.0 # got rid of this
-# model.prior.baseline.tau02_sc = 50.0
 
 refresh!(model.state, model.y, model.X, model.obsXIndx, true)
 model.state.llik
-# model.state.baseline.tau0 = 1.0
-model.state.baseline.tau0 = 0.1
 
 using Dates
 timestart = Dates.now()
@@ -298,9 +292,6 @@ Plots.plot(sims_sig0)
 model.prior.baseline.sig0_upper
 σ0
 
-# sims_tau0 = [ sims[ii][:baseline][:tau0] for ii in 1:length(sims) ]
-# model.state.baseline.tau0
-# plot(sims_tau0[findall(sims_tau0 .< 5.0)])
 
 
 

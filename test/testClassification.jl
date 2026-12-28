@@ -46,9 +46,8 @@ lcohes, Xstat, lsimilar = get_lcohlsim(C, X, cohesion, similarity)
 ## G0; controls only y|x
 μ0 = 0.0
 σ0 = 5.0
-τ0 = 1.0 # scale of DL shrinkage
 σ_upper = 10.0
-G0 = Baseline_NormDLUnif(μ0, σ0, τ0, σ_upper)
+G0 = Baseline_NormDLUnif(μ0, σ0, σ_upper)
 
 lik_params_tmp = [ simpri_lik_params(G0, p) for k in 1:K ]
 
@@ -84,7 +83,6 @@ model.prior
 
 refresh!(model.state, model.y, model.X, model.obsXIndx, true)
 model.state.llik
-model.state.baseline.tau0 = 0.1
 
 using Dates
 timestart = Dates.now()

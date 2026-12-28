@@ -107,19 +107,17 @@ end
 abstract type Baseline_measure end
 
 """
-    Baseline_NormDLUnif(mu0, sig0, tau0, sig_upper)
+    Baseline_NormDLUnif(mu0, sig0, sig_upper)
 
 Parameters of the baseline distribution for the self-marginalizing Gaussian sampling model with centered linear predictors: \\
     y | mu, beta, sig ~ N(mu + Z'beta, scale = sig), \\
     mu ~ N(`mu0`, scale = `sig0`), \\
-    beta ~ Dirichlet\\_Laplace with global shrinkage parameter `tau0`, \\
-    sig ~ Unif(`sig_lower`, `sig_upper`).
+    beta ~ Dirichlet\\_Laplace (per-subset global shrinkage sampled), \\
+    sig^2 ~ InverseGamma(`alpha_sigma`, `beta_sigma`).
 """
 mutable struct Baseline_NormDLUnif <: Baseline_measure
     mu0::Real
     sig0::Real
-
-    tau0::Real # global shrinkage scale
 
     sig_upper::Real
     sig_lower::Real
@@ -127,7 +125,7 @@ mutable struct Baseline_NormDLUnif <: Baseline_measure
     alpha_sigma::Real # InverseGamma shape for sig^2
     beta_sigma::Real  # InverseGamma scale for sig^2
 
-    Baseline_NormDLUnif(mu0, sig0, tau0, sig_upper) = new(mu0, sig0, tau0, sig_upper, 1.0e-6, 2.0, 1.0)
+    Baseline_NormDLUnif(mu0, sig0, sig_upper) = new(mu0, sig0, sig_upper, 1.0e-6, 2.0, 1.0)
 end
 
 """
@@ -136,7 +134,7 @@ end
 Parameters of the baseline distribution for the Gaussian sampling model: \\
     y | mu, sig ~ N(mu, scale = sig), \\
     mu ~ N(`mu0`, scale = `sig0`), \\
-    sig ~ Unif(`sig_lower`, `sig_upper`).
+    sig^2 ~ InverseGamma(`alpha_sigma`, `beta_sigma`).
 """
 mutable struct Baseline_NormUnif <: Baseline_measure
     mu0::Real
